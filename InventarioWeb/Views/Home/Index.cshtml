@@ -1,0 +1,437 @@
+@model InventarioWeb.Models.InventarioViewModel
+@{
+    ViewData["Title"] = "Gestión de Inventario";
+}
+
+<!-- ═══════════════════════ HERO HEADER ═══════════════════════ -->
+<section class="page-hero">
+    <div class="hero-left">
+        <h1 class="hero-title">CONTROL DE<br /><span class="accent-block">INVENTARIO</span></h1>
+        <p class="hero-sub">Cargue, revise y exporte su conteo de stock</p>
+    </div>
+    <div class="hero-stats">
+        <div class="stat-card">
+            <span class="stat-num" id="statTotal">@Model.TotalRegistros</span>
+            <span class="stat-lbl">Total Registros</span>
+        </div>
+        <div class="stat-card accent-stat">
+            <span class="stat-num" id="statFiltrados">@Model.RegistrosFiltrados</span>
+            <span class="stat-lbl">Filtrados</span>
+        </div>
+        <div class="stat-card" id="statDbCard" style="cursor:pointer" onclick="testConexion()" title="Verificar conexión SQL Server">
+            <span class="stat-num" id="statDb" style="font-size:1.2rem">⬤</span>
+            <span class="stat-lbl">SQL Server</span>
+        </div>
+    </div>
+</section>
+
+<!-- ═══════════════════════ ALERTAS ═══════════════════════ -->
+@if (!string.IsNullOrEmpty(Model.MensajeError))
+{
+    <div class="alert alert-error" id="alertBox">
+        <span class="alert-icon">✕</span>
+        <span>@Model.MensajeError</span>
+        <button class="alert-close" onclick="document.getElementById('alertBox').remove()">×</button>
+    </div>
+}
+@if (!string.IsNullOrEmpty(Model.MensajeExito))
+{
+    <div class="alert alert-ok" id="alertBox">
+        <span class="alert-icon">✓</span>
+        <span>@Model.MensajeExito</span>
+        <button class="alert-close" onclick="document.getElementById('alertBox').remove()">×</button>
+    </div>
+}
+
+<!-- ═══════════════════════ PANEL DE CARGA ═══════════════════════ -->
+<div class="panel upload-panel">
+    <div class="panel-header">
+        <span class="panel-tag">01</span>
+        <h2 class="panel-title">Carga de Archivo</h2>
+        <span class="panel-hint">Los datos se guardarán en <strong>dbo.Maestro</strong></span>
+    </div>
+    <form method="post" action="/Home/CargarExcel" enctype="multipart/form-data" id="uploadForm">
+        <div class="upload-zone" id="dropZone">
+            <input type="file" name="archivoExcel" id="fileInput" accept=".xlsx,.xls" class="file-input-hidden" />
+            <div class="upload-content" id="uploadContent">
+                <div class="upload-icon">⊞</div>
+                <p class="upload-msg">Arrastre su archivo Excel aquí<br /><small>o haga clic para seleccionar</small></p>
+                <p class="upload-hint">Formato: .xlsx / .xls · Columnas: Código Leído | Cantidad Leída | Fecha/Hora</p>
+            </div>
+            <div class="upload-selected" id="uploadSelected" style="display:none">
+                <span class="file-icon">▦</span>
+                <span id="fileName">—</span>
+                <span class="file-size" id="fileSize"></span>
+            </div>
+        </div>
+        <div class="upload-actions">
+            <button type="submit" class="btn btn-primary" id="btnCargar" disabled>
+                <span class="btn-icon">↑</span> Cargar Archivo
+            </button>
+            <button type="button" class="btn btn-ghost" onclick="limpiarDatos()">
+                <span class="btn-icon">⊗</span> Limpiar Sesión
+            </button>
+        </div>
+    </form>
+</div>
+
+<!-- ═══════════════════════ PANEL DE FILTROS Y EXPORTACIÓN ═══════════════════════ -->
+<div class="panel filter-panel">
+    <div class="panel-header">
+        <span class="panel-tag">02</span>
+        <h2 class="panel-title">Filtros y Exportación</h2>
+        <span class="panel-hint">Guardar ediciones escribe en <strong>dbo.Results</strong></span>
+    </div>
+    <div class="filter-row">
+        <div class="filter-group">
+            <label class="filter-label" for="fechaDesde">Desde</label>
+            <input type="date" id="fechaDesde" class="filter-input" />
+        </div>
+        <div class="filter-group">
+            <label class="filter-label" for="fechaHasta">Hasta</label>
+            <input type="date" id="fechaHasta" class="filter-input" />
+        </div>
+        <div class="filter-actions">
+            <button class="btn btn-secondary" onclick="aplicarFiltro()">
+                <span class="btn-icon">⊡</span> Filtrar
+            </button>
+            <button class="btn btn-ghost" onclick="limpiarFiltro()">
+                <span class="btn-icon">↺</span> Limpiar
+            </button>
+        </div>
+        <div class="export-actions">
+            <button class="btn btn-success" onclick="guardarEdicion()" id="btnGuardar">
+                <span class="btn-icon">✓</span> Guardar en BD
+            </button>
+            <button class="btn btn-export" onclick="exportarExcel()">
+                <span class="btn-icon">↓</span> Exportar Excel
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- ═══════════════════════ GRILLA DE RESULTADOS ═══════════════════════ -->
+<div class="panel grid-panel">
+    <div class="panel-header">
+        <span class="panel-tag">03</span>
+        <h2 class="panel-title">Resultados del Inventario</h2>
+        <div class="grid-toolbar">
+            <span id="gridCounter" class="grid-count">@Model.Items.Count registro(s)</span>
+            <div class="edit-indicator" id="editIndicator" style="display:none">
+                <span class="pulse-dot"></span> Cambios sin guardar
+            </div>
+        </div>
+    </div>
+
+    <div class="table-wrapper">
+        <table class="inv-table" id="invTable">
+            <thead>
+                <tr>
+                    <th class="col-id">#</th>
+                    <th class="col-maestro">ID Maestro</th>
+                    <th class="col-codigo">Código Leído</th>
+                    <th class="col-cant">Cantidad Leída</th>
+                    <th class="col-fecha">Fecha/Hora Lectura</th>
+                    <th class="col-desc">Descripción</th>
+                    <th class="col-obs">Observaciones</th>
+                    <th class="col-ajust">Cantidad Ajustada</th>
+                    <th class="col-actions">Acciones</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody">
+                @if (Model.Items.Any())
+                {
+                    foreach (var item in Model.Items)
+                    {
+                        <tr data-id="@item.Id" data-idmaestro="@item.IdMaestro" class="data-row">
+                            <td class="col-id">@item.Id</td>
+                            <td class="col-maestro db-id">@item.IdMaestro</td>
+                            <td class="col-codigo" data-field="CodigoLeido">@item.CodigoLeido</td>
+                            <td class="col-cant" data-field="CantidadLeida">@item.CantidadLeida.ToString("N2")</td>
+                            <td class="col-fecha" data-field="FechaHoraLectura">@item.FechaHoraLectura.ToString("dd/MM/yyyy HH:mm:ss")</td>
+                            <td class="col-desc" data-field="Descripcion">@item.Descripcion</td>
+                            <td class="col-obs" data-field="Observaciones">@item.Observaciones</td>
+                            <td class="col-ajust" data-field="CantidadAjustada">@(item.CantidadAjustada?.ToString("N2") ?? item.CantidadLeida.ToString("N2"))</td>
+                            <td class="col-actions">
+                                <button class="btn-row btn-edit" onclick="editarFila(this)" title="Editar">✎</button>
+                                <button class="btn-row btn-save" onclick="guardarFila(this)" title="Guardar" style="display:none">✓</button>
+                                <button class="btn-row btn-cancel" onclick="cancelarFila(this)" title="Cancelar" style="display:none">✕</button>
+                            </td>
+                        </tr>
+                    }
+                }
+                else
+                {
+                    <tr id="emptyRow">
+                        <td colspan="9" class="empty-state">
+                            <div class="empty-icon">▦</div>
+                            <p>Sin datos cargados. Importe un archivo Excel para comenzar.</p>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- ═══════════════════════ TOAST ═══════════════════════ -->
+<div class="toast" id="toast"></div>
+
+@section Scripts {
+<script>
+// ── Estado global ──────────────────────────────────────────────────────────
+let allItems      = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Items));
+let filteredItems = [...allItems];
+let hasChanges    = false;
+
+// ── Test de conexión SQL al cargar ─────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+    testConexion();
+});
+
+async function testConexion() {
+    const dot  = document.getElementById('statDb');
+    const card = document.getElementById('statDbCard');
+    dot.textContent = '⬤';
+    dot.style.color = '#ffaa00';
+    try {
+        const res  = await fetch('/Home/TestConexion');
+        const data = await res.json();
+        if (data.ok) {
+            dot.style.color = 'var(--accent)';
+            dot.title = 'Conectado';
+            card.style.borderColor = 'var(--accent)';
+        } else {
+            dot.style.color = 'var(--danger)';
+            dot.title = 'Sin conexión';
+            card.style.borderColor = 'var(--danger)';
+            showToast('No se pudo conectar a SQL Server. Revise la cadena de conexión.', 'error');
+        }
+    } catch {
+        dot.style.color = 'var(--danger)';
+    }
+}
+
+// ── Drag & Drop / Upload ───────────────────────────────────────────────────
+const dropZone       = document.getElementById('dropZone');
+const fileInput      = document.getElementById('fileInput');
+const uploadContent  = document.getElementById('uploadContent');
+const uploadSelected = document.getElementById('uploadSelected');
+const fileName       = document.getElementById('fileName');
+const fileSize       = document.getElementById('fileSize');
+const btnCargar      = document.getElementById('btnCargar');
+
+dropZone.addEventListener('click',     () => fileInput.click());
+dropZone.addEventListener('dragover',  e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop',      e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', () => {
+    if (fileInput.files.length) setFile(fileInput.files[0]);
+});
+
+function setFile(file) {
+    fileName.textContent = file.name;
+    fileSize.textContent = (file.size / 1024).toFixed(1) + ' KB';
+    uploadContent.style.display  = 'none';
+    uploadSelected.style.display = 'flex';
+    btnCargar.disabled = false;
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    fileInput.files = dt.files;
+}
+
+// ── Filtro de fechas ───────────────────────────────────────────────────────
+function aplicarFiltro() {
+    const desde = document.getElementById('fechaDesde').value;
+    const hasta = document.getElementById('fechaHasta').value;
+    filteredItems = allItems.filter(item => {
+        const fecha = new Date(item.FechaHoraLectura);
+        if (desde && fecha < new Date(desde)) return false;
+        if (hasta && fecha > new Date(hasta + 'T23:59:59')) return false;
+        return true;
+    });
+    renderTabla(filteredItems);
+    document.getElementById('statFiltrados').textContent = filteredItems.length;
+    document.getElementById('gridCounter').textContent   = filteredItems.length + ' registro(s)';
+}
+
+function limpiarFiltro() {
+    document.getElementById('fechaDesde').value = '';
+    document.getElementById('fechaHasta').value = '';
+    filteredItems = [...allItems];
+    renderTabla(filteredItems);
+    document.getElementById('statFiltrados').textContent = allItems.length;
+    document.getElementById('gridCounter').textContent   = allItems.length + ' registro(s)';
+}
+
+// ── Render de tabla ────────────────────────────────────────────────────────
+function renderTabla(items) {
+    const tbody = document.getElementById('tableBody');
+    if (!items.length) {
+        tbody.innerHTML = `<tr id="emptyRow"><td colspan="9" class="empty-state">
+            <div class="empty-icon">▦</div>
+            <p>Sin datos para mostrar con los filtros actuales.</p></td></tr>`;
+        return;
+    }
+    tbody.innerHTML = items.map(item => `
+        <tr data-id="${item.Id}" data-idmaestro="${item.IdMaestro}" class="data-row">
+            <td class="col-id">${item.Id}</td>
+            <td class="col-maestro db-id">${item.IdMaestro || '—'}</td>
+            <td class="col-codigo" data-field="CodigoLeido">${escHtml(item.CodigoLeido)}</td>
+            <td class="col-cant"   data-field="CantidadLeida">${fmtNum(item.CantidadLeida)}</td>
+            <td class="col-fecha"  data-field="FechaHoraLectura">${fmtFecha(item.FechaHoraLectura)}</td>
+            <td class="col-desc"   data-field="Descripcion">${escHtml(item.Descripcion)}</td>
+            <td class="col-obs"    data-field="Observaciones">${escHtml(item.Observaciones)}</td>
+            <td class="col-ajust"  data-field="CantidadAjustada">${fmtNum(item.CantidadAjustada ?? item.CantidadLeida)}</td>
+            <td class="col-actions">
+                <button class="btn-row btn-edit"   onclick="editarFila(this)"   title="Editar">✎</button>
+                <button class="btn-row btn-save"   onclick="guardarFila(this)"  title="Guardar" style="display:none">✓</button>
+                <button class="btn-row btn-cancel" onclick="cancelarFila(this)" title="Cancelar" style="display:none">✕</button>
+            </td>
+        </tr>`).join('');
+}
+
+// ── Edición inline de fila ─────────────────────────────────────────────────
+function editarFila(btn) {
+    const row         = btn.closest('tr');
+    const editableCols = ['Descripcion', 'Observaciones', 'CantidadAjustada'];
+    row.querySelectorAll('td[data-field]').forEach(td => {
+        const field = td.dataset.field;
+        const val   = td.textContent.trim();
+        td.dataset.original = val;
+        if (editableCols.includes(field)) {
+            const tipo   = field === 'CantidadAjustada' ? 'number' : 'text';
+            const rawVal = field === 'CantidadAjustada' ? val.replace(',', '.') : val;
+            td.innerHTML = `<input type="${tipo}" class="cell-input" value="${escHtml(rawVal)}" step="0.01" />`;
+        }
+    });
+    row.classList.add('editing');
+    btn.style.display = 'none';
+    row.querySelector('.btn-save').style.display   = 'inline-flex';
+    row.querySelector('.btn-cancel').style.display = 'inline-flex';
+}
+
+function guardarFila(btn) {
+    const row  = btn.closest('tr');
+    const id   = parseInt(row.dataset.id);
+    const item = allItems.find(i => i.Id === id);
+    if (!item) return;
+
+    row.querySelectorAll('td[data-field]').forEach(td => {
+        const field = td.dataset.field;
+        const input = td.querySelector('input');
+        if (input) {
+            const val = input.value;
+            td.textContent = field === 'CantidadAjustada' ? fmtNum(parseFloat(val) || 0) : val;
+            if (field === 'Descripcion')      item.Descripcion      = val;
+            if (field === 'Observaciones')    item.Observaciones    = val;
+            if (field === 'CantidadAjustada') item.CantidadAjustada = parseFloat(val) || 0;
+        }
+    });
+
+    row.classList.remove('editing');
+    row.querySelector('.btn-edit').style.display   = 'inline-flex';
+    btn.style.display = 'none';
+    row.querySelector('.btn-cancel').style.display = 'none';
+    row.classList.add('row-saved');
+    setTimeout(() => row.classList.remove('row-saved'), 1200);
+
+    hasChanges = true;
+    document.getElementById('editIndicator').style.display = 'flex';
+}
+
+function cancelarFila(btn) {
+    const row = btn.closest('tr');
+    row.querySelectorAll('td[data-field]').forEach(td => {
+        if (td.querySelector('input')) td.textContent = td.dataset.original;
+    });
+    row.classList.remove('editing');
+    row.querySelector('.btn-edit').style.display   = 'inline-flex';
+    row.querySelector('.btn-save').style.display   = 'none';
+    btn.style.display = 'none';
+}
+
+// ── Guardar en BD (Results) ────────────────────────────────────────────────
+async function guardarEdicion() {
+    if (!allItems.length) { showToast('No hay datos para guardar.', 'warn'); return; }
+    const btn = document.getElementById('btnGuardar');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="btn-icon">⟳</span> Guardando...';
+    try {
+        const res  = await fetch('/Home/GuardarEdicion', {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body:    JSON.stringify(allItems)
+        });
+        const data = await res.json();
+        showToast(data.mensaje, data.ok ? 'ok' : 'error');
+        if (data.ok) {
+            hasChanges = false;
+            document.getElementById('editIndicator').style.display = 'none';
+        }
+    } catch (e) {
+        showToast('Error de conexión al guardar.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<span class="btn-icon">✓</span> Guardar en BD';
+    }
+}
+
+// ── Exportar a Excel ───────────────────────────────────────────────────────
+async function exportarExcel() {
+    if (!allItems.length) { showToast('No hay datos para exportar.', 'warn'); return; }
+    await guardarEdicion();
+    const desde = document.getElementById('fechaDesde').value;
+    const hasta = document.getElementById('fechaHasta').value;
+    let url = '/Home/ExportarExcel?';
+    if (desde) url += `fechaDesde=${desde}&`;
+    if (hasta) url += `fechaHasta=${hasta}`;
+    window.location.href = url;
+    showToast('Descargando archivo Excel...', 'ok');
+}
+
+// ── Limpiar sesión (no borra BD) ───────────────────────────────────────────
+async function limpiarDatos() {
+    if (!confirm('¿Limpiar los datos de la sesión?\n\nLos registros ya guardados en la base de datos no se eliminarán.')) return;
+    await fetch('/Home/LimpiarDatos', { method: 'POST' });
+    allItems = []; filteredItems = [];
+    renderTabla([]);
+    document.getElementById('statTotal').textContent     = '0';
+    document.getElementById('statFiltrados').textContent = '0';
+    document.getElementById('gridCounter').textContent   = '0 registro(s)';
+    document.getElementById('editIndicator').style.display = 'none';
+    uploadContent.style.display  = 'flex';
+    uploadSelected.style.display = 'none';
+    btnCargar.disabled = true;
+    showToast('Sesión limpiada. Los datos en BD se mantienen.', 'ok');
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+function escHtml(str) {
+    return String(str ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function fmtNum(n) {
+    return Number(n).toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function fmtFecha(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    return d.toLocaleDateString('es-CL') + ' ' + d.toLocaleTimeString('es-CL');
+}
+function showToast(msg, tipo) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className   = 'toast toast-' + tipo + ' toast-show';
+    setTimeout(() => t.classList.remove('toast-show'), 3500);
+}
+
+// Inicializar contadores
+document.getElementById('statTotal').textContent     = allItems.length;
+document.getElementById('statFiltrados').textContent = allItems.length;
+document.getElementById('gridCounter').textContent   = allItems.length + ' registro(s)';
+</script>
+}

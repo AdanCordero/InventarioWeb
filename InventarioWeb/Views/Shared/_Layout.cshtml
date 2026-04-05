@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] – Sistema de Inventario</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <nav class="topbar">
+        <div class="topbar-brand">
+            <span class="topbar-icon">▦</span>
+            <span class="topbar-title">INVENTARIO <span class="accent">PRO</span></span>
+        </div>
+        <div class="topbar-meta">
+            <span id="clockDisplay"></span>
+        </div>
+    </nav>
+
+    <main class="main-wrapper">
+        @RenderBody()
+    </main>
+
+    <footer class="site-footer">
+        <span>Sistema de Gestión de Inventario &copy; @DateTime.Now.Year</span>
+    </footer>
+
+    <script>
+        function updateClock() {
+            const now = new Date();
+            document.getElementById('clockDisplay').textContent =
+                now.toLocaleDateString('es-CL') + ' ' + now.toLocaleTimeString('es-CL');
+        }
+        updateClock();
+        setInterval(updateClock, 1000);
+    </script>
+    @RenderSection("Scripts", required: false)
+</body>
+</html>
